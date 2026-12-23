@@ -1,5 +1,4 @@
 import os
-import json
 import asyncio
 import subprocess
 import requests
@@ -9,68 +8,61 @@ from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
 
-# =========================
-# 環境変数（GitHub Secrets）
-# =========================
 GEMINI_API_KEY = os.environ["GEMINI_API_KEY"]
 YOUTUBE_REFRESH_TOKEN = os.environ["YOUTUBE_REFRESH_TOKEN"]
 YOUTUBE_CLIENT_ID = os.environ["YOUTUBE_CLIENT_ID"]
 YOUTUBE_CLIENT_SECRET = os.environ["YOUTUBE_CLIENT_SECRET"]
+PIXABAY_API_KEY = os.environ["PIXABAY_API_KEY"]
 
-
-# =========================
-# 1. 台本生成 (Gemini)
-# =========================
 def generate_script():
     genai.configure(api_key=GEMINI_API_KEY)
     model = genai.GenerativeModel("gemini-3.5-flash-lite")
     prompt = """
-あなたはYouTubeショートの構成作家です。
-以下の条件で1本分の台本を書いてください。
-- 縦型ショート（20〜30秒）
-- 冒頭1文でフック（興味を引く）
-- 本体3文で内容
-- 最後にオチ1文
-- テーマ：テストの珍回答、日常の小ネタ、選択ゲームのどれか
-- 既存の動画の内容はパクらず、新しいものにする
-- 出力は本文のみ。タイトルや注釈は不要。
+縦型ショート用の台本を書いて。
+冒頭1文でフック。本体3文。最後にオチ1文。20秒で読める長さ。
+テーマは「テストの珍回答」「日常の小ネタ」「選択ゲーム」のどれか。
+既存の動画の内容はぱくらず、新しいネタにする。
+本文だけ出力して。
 """
     res = model.generate_content(prompt)
     return res.text.strip()
 
-# =========================
-# 2. 音声生成 (edge-tts)
-# =========================
 async def generate_voice(text, out_path):
     communicate = edge_tts.Communicate(text, "ja-JP-NanamiNeural")
     await communicate.save(out_path)
 
-# =========================
-# 3. 背景動画取得 (Pexels)
-# =========================
 def fetch_background_video(out_path):
-    headers = {"Authorization": PEXELS_API_KEY}
-    res = requests.get(
-        "https://api.pexels.com/videos/search?query=abstract&per_page=1&orientation=portrait",
-        headers=headers,
-        timeout=30,
-    )
+    params = {
+        "key": PIXABAY_API_KEY,
+        "q": "abstract",
+        "video_type": "film",
+        "per_page": 3,
+    }
+    res = requests.get("https://pixabay.com/api/videos/", params=params, timeout=30)
     res.raise_for_status()
     data = res.json()
-    videos = data.get("videos", [])
-    if not videos:
-        raise RuntimeError("Pexels returned no videos")
-    # 一番小さいファイルを選ぶ
-    files = sorted(videos[0]["video_files"], key=lambda x: x.get("width", 9999))
-    url = files[0]["link"]
+    hits = data.get("hits", [])
+    if not hits:
+        raise RuntimeError("Pixabay returned no videos")
+
+    url = None
+    for hit in hits:
+        videos = hit.get("videos", {})
+        for size in ["medium", "small", "large"]:
+            v = videos.get(size)
+            if v and v.get("url"):
+                url = v["url"]
+                break
+        if url:
+            break
+    if not url:
+        raise RuntimeError("Pixabay returned no usable video URL")
+
     r = requests.get(url, timeout=60)
     r.raise_for_status()
     with open(out_path, "wb") as f:
         f.write(r.content)
 
-# =========================
-# 4. 動画結合 (ffmpeg)
-# =========================
 def make_video(bg_path, voice_path, out_path):
     cmd = [
         "ffmpeg", "-y",
@@ -85,9 +77,6 @@ def make_video(bg_path, voice_path, out_path):
     ]
     subprocess.run(cmd, check=True)
 
-# =========================
-# 5. YouTube投稿
-# =========================
 def upload_youtube(video_path, title, description):
     creds = Credentials(
         token=None,
@@ -119,9 +108,6 @@ def upload_youtube(video_path, title, description):
     response = request.execute()
     return response["id"]
 
-# =========================
-# メイン
-# =========================
 def main():
     script = generate_script()
     print("台本:\n", script)
