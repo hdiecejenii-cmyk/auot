@@ -23,7 +23,7 @@ YOUTUBE_CLIENT_SECRET = os.environ["YOUTUBE_CLIENT_SECRET"]
 # =========================
 def generate_script():
     genai.configure(api_key=GEMINI_API_KEY)
-    model = genai.GenerativeModel("gemini-1.5-flash")
+    model = model = genai.GenerativeModel("gemini-2.5-flash")
     prompt = """
 あなたはYouTubeショートの構成作家です。
 以下の条件で1本分の台本を書いてください。
