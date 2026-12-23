@@ -1,6 +1,7 @@
 import os
 import asyncio
 import subprocess
+import textwrap
 import requests
 import edge_tts
 import google.generativeai as genai
@@ -63,13 +64,28 @@ def fetch_background_video(out_path):
     with open(out_path, "wb") as f:
         f.write(r.content)
 
-def make_video(bg_path, voice_path, out_path):
+def make_video(bg_path, voice_path, out_path, text):
+    wrapped = textwrap.fill(text, 16)
+    wrapped = wrapped.replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
+    wrapped = wrapped.replace("%", "\\%")
+
+    vf = (
+        "scale=1080:1920:force_original_aspect_ratio=increase,"
+        "crop=1080:1920,"
+        "drawbox=x=0:y=ih*0.65:w=iw:h=ih*0.3:color=black@0.55:t=fill,"
+        "drawtext=fontfile=/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc:"
+        f"text='{wrapped}':"
+        "fontcolor=white:fontsize=54:"
+        "x=(w-text_w)/2:y=h*0.68:"
+        "line_spacing=12"
+    )
+
     cmd = [
         "ffmpeg", "-y",
         "-stream_loop", "-1", "-i", bg_path,
         "-i", voice_path,
         "-shortest",
-        "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920",
+        "-vf", vf,
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "28",
         "-c:a", "aac", "-b:a", "128k",
         "-pix_fmt", "yuv420p",
@@ -122,7 +138,7 @@ def main():
     fetch_background_video(bg_path)
 
     out_path = "short.mp4"
-    make_video(bg_path, voice_path, out_path)
+    make_video(bg_path, voice_path, out_path, script)
 
     title = script.splitlines()[0][:80]
     video_id = upload_youtube(out_path, title, script)
