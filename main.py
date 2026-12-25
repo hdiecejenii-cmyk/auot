@@ -6,9 +6,15 @@ import subprocess
 import requests
 import google.generativeai as genai
 from PIL import Image, ImageDraw
+from google.oauth2.credentials import Credentials
+from googleapiclient.discovery import build
+from googleapiclient.http import MediaFileUpload
 
 GEMINI_API_KEY = os.environ["GEMINI_API_KEY"]
 PIXABAY_API_KEY = os.environ["PIXABAY_API_KEY"]
+YOUTUBE_REFRESH_TOKEN = os.environ["YOUTUBE_REFRESH_TOKEN"]
+YOUTUBE_CLIENT_ID = os.environ["YOUTUBE_CLIENT_ID"]
+YOUTUBE_CLIENT_SECRET = os.environ["YOUTUBE_CLIENT_SECRET"]
 
 FONT_PATH = "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"
 
@@ -165,6 +171,47 @@ def make_video(img_illusion, img_bottom, top_text, bottom_text, out_path):
     ]
     subprocess.run(cmd, check=True)
 
+    # 画像を5秒の動画にする
+    subprocess.run([
+        "ffmpeg", "-y",
+        "-loop", "1", "-i", out_path,
+        "-t", "5",
+        "-vf", "scale=1080:1920",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p",
+        "short.mp4"
+    ], check=True)
+
+def upload_youtube(video_path, title, description):
+    creds = Credentials(
+        token=None,
+        refresh_token=YOUTUBE_REFRESH_TOKEN,
+        token_uri="https://oauth2.googleapis.com/token",
+        client_id=YOUTUBE_CLIENT_ID,
+        client_secret=YOUTUBE_CLIENT_SECRET,
+    )
+    youtube = build("youtube", "v3", credentials=creds)
+
+    body = {
+        "snippet": {
+            "title": title,
+            "description": description,
+            "categoryId": "22",
+        },
+        "status": {
+            "privacyStatus": "public",
+            "selfDeclaredMadeForKids": False,
+        },
+    }
+
+    media = MediaFileUpload(video_path, chunksize=-1, resumable=True)
+    request = youtube.videos().insert(
+        part="snippet,status",
+        body=body,
+        media_body=media,
+    )
+    response = request.execute()
+    return response["id"]
+
 def main():
     kind = random.randint(0, 3)
     desc = make_illusion_and_desc(kind)
@@ -172,16 +219,19 @@ def main():
 
     fetch_image(texts["bottom_query"], "bottom.jpg")
 
+    out_path = "out.png"
     make_video(
         "illusion.png",
         "bottom.jpg",
         texts["top_text"],
         texts["bottom_text"],
-        "out.png",
+        out_path,
     )
-    print("生成完了: out.png")
-    print("上:", texts["top_text"])
-    print("下:", texts["bottom_text"])
+
+    title = texts["top_text"][:80]
+    description = texts["bottom_text"]
+    video_id = upload_youtube("short.mp4", title, description)
+    print("投稿完了: https://youtu.be/" + video_id)
 
 if __name__ == "__main__":
     main()
