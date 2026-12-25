@@ -9,7 +9,6 @@ from PIL import Image, ImageDraw
 
 GEMINI_API_KEY = os.environ["GEMINI_API_KEY"]
 PIXABAY_API_KEY = os.environ["PIXABAY_API_KEY"]
-DISCORD_WEBHOOK_URL = os.environ["DISCORD_WEBHOOK_URL"]
 
 FONT_PATH = "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"
 
@@ -166,15 +165,6 @@ def make_video(img_illusion, img_bottom, top_text, bottom_text, out_path):
     ]
     subprocess.run(cmd, check=True)
 
-def post_discord(image_path, text):
-    with open(image_path, "rb") as f:
-        requests.post(
-            DISCORD_WEBHOOK_URL,
-            data={"content": text},
-            files={"file": f},
-            timeout=60,
-        )
-
 def main():
     kind = random.randint(0, 3)
     desc = make_illusion_and_desc(kind)
@@ -189,7 +179,9 @@ def main():
         texts["bottom_text"],
         "out.png",
     )
-    post_discord("out.png", texts["top_text"] + "\n" + texts["bottom_text"])
+    print("生成完了: out.png")
+    print("上:", texts["top_text"])
+    print("下:", texts["bottom_text"])
 
 if __name__ == "__main__":
     main()
